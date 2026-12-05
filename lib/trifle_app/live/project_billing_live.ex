@@ -33,6 +33,7 @@ defmodule TrifleApp.ProjectBillingLive do
              socket
              |> assign(:page_title, "Projects · #{state.project.name} · Billing")
              |> assign(:nav_section, :projects)
+             |> assign(:project, state.project)
              |> assign(:state, state)
              |> assign(:show_plans_modal, false)}
 

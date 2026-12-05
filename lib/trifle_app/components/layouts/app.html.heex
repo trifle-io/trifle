@@ -151,7 +151,8 @@
               </div>
             </div>
 
-            <div class="mt-auto shrink-0" x-bind:class="compact ? 'pt-5' : 'pt-6'">
+            <div class="mt-auto shrink-0 space-y-2" x-bind:class="compact ? 'pt-5' : 'pt-6'">
+              <.sidebar_clock source={assigns[:source] || assigns[:database] || assigns[:project]} />
               <div x-bind:class="compact ? '' : 'rounded-2xl border border-white/80 bg-white/78 p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_20px_40px_-34px_rgba(15,23,42,0.18)] dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'">
                 <div class="relative" x-data="{open: false}" x-on:click.away="open = false">
                   <button

@@ -48,6 +48,7 @@ import { registerWidgetSeriesRowsHook } from "./hooks/widget_series_rows_hook";
 import { registerSeriesDisplayEditorHook } from "./hooks/series_display_editor_hook";
 import { registerPhantomRowsHook } from "./hooks/phantom_rows_hook";
 import { registerStatusHooks } from "./hooks/status_hooks";
+import { SidebarClock } from "./hooks/sidebar_clock.mjs";
 import { registerFilterBarShortcutsHook } from "./hooks/filter_bar_shortcuts_hook";
 import { getOrCreateTabId, registerSidebarAlpineComponents } from "./alpine/sidebar";
 import { initializeThemeManager } from "./theme_manager";
@@ -102,6 +103,7 @@ registerWidgetSeriesRowsHook(Hooks);
 registerSeriesDisplayEditorHook(Hooks, { Sortable });
 registerPhantomRowsHook(Hooks);
 registerStatusHooks(Hooks);
+Hooks.SidebarClock = SidebarClock;
 registerFilterBarShortcutsHook(Hooks);
 registerSidebarAlpineComponents();
 

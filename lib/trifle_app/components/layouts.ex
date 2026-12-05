@@ -3,6 +3,8 @@ defmodule TrifleApp.Layouts do
 
   embed_templates "layouts/*"
 
+  alias Trifle.Organizations.{Database, Project}
+  alias Trifle.Stats.Source
   alias TrifleWeb.SidebarHelpers
 
   @command_palette_section_order [
@@ -14,6 +16,115 @@ defmodule TrifleApp.Layouts do
     "Databases",
     "Projects"
   ]
+
+  attr :source, :any, default: nil
+
+  def sidebar_clock(assigns) do
+    time_zone = clock_time_zone(assigns.source)
+
+    assigns =
+      assign(assigns, time_zone: time_zone, time_zone_label: clock_time_zone_label(time_zone))
+
+    ~H"""
+    <div
+      id="client-sidebar-clock"
+      phx-hook="SidebarClock"
+      phx-update="ignore"
+      data-time-zone={@time_zone}
+      data-time-zone-label={@time_zone_label}
+      class="flex min-h-10 items-center gap-2.5"
+      x-bind:class="compact ? 'mx-auto w-10 justify-center' : 'px-2'"
+    >
+      <span class="relative block h-9 w-9 shrink-0">
+        <svg width="36" height="36" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <circle
+            cx="16"
+            cy="16"
+            r="14.5"
+            class="fill-white/80 stroke-slate-300 dark:fill-slate-900/80 dark:stroke-slate-700"
+          />
+          <path
+            d="M16 4.5v2m0 19v2m-11.5-11.5h2m19 0h2"
+            stroke-linecap="round"
+            class="stroke-slate-400 dark:stroke-slate-500"
+          />
+          <path
+            data-clock-hour-hand
+            d="M16 16v-6"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            class="stroke-slate-700 dark:stroke-slate-200"
+          />
+          <path
+            data-clock-minute-hand
+            d="M16 16V7.5"
+            stroke-width="1.25"
+            stroke-linecap="round"
+            class="stroke-slate-700 dark:stroke-slate-200"
+          />
+          <path
+            data-clock-second-hand
+            d="M16 18V6"
+            stroke-linecap="round"
+            class="stroke-teal-600 dark:stroke-teal-400"
+          />
+          <circle cx="16" cy="16" r="1.15" class="fill-teal-600 dark:fill-teal-400" />
+        </svg>
+        <span
+          data-clock-day-offset
+          x-cloak
+          x-show="compact"
+          class="absolute -bottom-0.5 -right-1.5 rounded bg-slate-50 px-0.5 text-[0.625rem] font-semibold leading-3 text-teal-700 empty:hidden dark:bg-slate-900 dark:text-teal-300"
+        />
+      </span>
+      <span x-cloak x-show="!compact" aria-hidden="true" class="flex min-w-0 flex-1 justify-center">
+        <span
+          data-clock-zone
+          class="min-w-0 max-w-full truncate rounded-full border border-slate-300/80 px-2 py-0.5 text-center text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
+        >
+          {@time_zone_label}
+        </span>
+      </span>
+      <time
+        data-clock-timestamp
+        class="shrink-0 text-right tabular-nums"
+        x-bind:class="compact ? 'sr-only' : ''"
+      >
+        <span
+          data-clock-time
+          class="block text-sm font-semibold leading-4 text-slate-800 dark:text-slate-100"
+        >
+          —
+        </span>
+        <span
+          data-clock-date
+          class="mt-0.5 block text-[0.6875rem] leading-4 text-slate-500 dark:text-slate-400"
+        >
+          —
+        </span>
+        <span data-clock-zone-name class="sr-only">{@time_zone}</span>
+      </time>
+    </div>
+    """
+  end
+
+  defp clock_time_zone(%Source{} = source), do: Source.time_zone(source)
+
+  defp clock_time_zone(%{__struct__: type, id: id, time_zone: zone})
+       when type in [Database, Project] and not is_nil(id),
+       do: zone || "UTC"
+
+  defp clock_time_zone(_source), do: "UTC"
+
+  defp clock_time_zone_label("Etc/" <> zone) when zone in ["UTC", "GMT"], do: zone
+  defp clock_time_zone_label("Etc/" <> _ = zone), do: zone
+
+  defp clock_time_zone_label(zone) do
+    zone
+    |> String.split("/")
+    |> List.last()
+    |> String.replace("_", " ")
+  end
 
   def command_palette_trigger(assigns) do
     ~H"""
