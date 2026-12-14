@@ -5,7 +5,12 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupEditor do
 
   import TrifleApp.Components.PathInput, only: [path_autocomplete_input: 1]
 
-  alias TrifleApp.Components.DashboardWidgets.{Helpers, SeriesColorSelector}
+  alias TrifleApp.Components.DashboardWidgets.{
+    GroupExpansion,
+    Helpers,
+    SeriesColorSelector,
+    SeriesDisplayEditor
+  }
 
   attr :widget, :map, required: true
   attr :path_options, :list, default: []
@@ -66,6 +71,11 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupEditor do
           />
         </div>
       </div>
+
+      <SeriesDisplayEditor.controls
+        :if={GroupExpansion.terminal_wildcard?(String.trim(@group_path))}
+        widget={@widget}
+      />
     </div>
     """
   end

@@ -17,8 +17,12 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       |> assign(:widget, widget)
       |> assign(
         :series_sort,
-        SeriesOrder.normalize_mode(Map.get(widget, "series_sort"), "natural")
+        SeriesOrder.normalize_mode(
+          Map.get(widget, "series_sort"),
+          SeriesOrder.default_mode(widget)
+        )
       )
+      |> assign(:entries, if(widget["type"] == "group", do: "groups", else: "series"))
       |> assign(:series_priority_text, SeriesOrder.priority_text(widget))
       |> assign(:series_priority_last_text, SeriesOrder.priority_last_text(widget))
       |> assign(:series_aliases_text, SeriesAliases.aliases_text(widget))
@@ -78,7 +82,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
         <div data-series-display-mode-panel="visual" hidden={@series_display_mode != "visual"}>
           <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <.aliases_visual_editor rows={@series_alias_rows} />
-            <.priority_visual_editor rows={@series_priority_rows} />
+            <.priority_visual_editor rows={@series_priority_rows} entries={@entries} />
           </div>
         </div>
 
@@ -125,7 +129,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
                 placeholder="United States,Germany"
               >{@series_priority_text}</textarea>
               <p class="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                Matching series render first in this order after aliases are applied.
+                Matching {@entries} render first in this order after aliases are applied.
               </p>
 
               <label class="mt-4 block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">
@@ -139,7 +143,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
                 placeholder="Other,Unknown"
               >{@series_priority_last_text}</textarea>
               <p class="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                Matching series render last in this order.
+                Matching {@entries} render last in this order.
               </p>
             </div>
           </div>
@@ -248,6 +252,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
   end
 
   attr :rows, :map, required: true
+  attr :entries, :string, required: true
 
   defp priority_visual_editor(assigns) do
     ~H"""
@@ -265,7 +270,9 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       >
         <div class="grid grid-cols-[2rem_minmax(0,1fr)_auto] border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400">
           <span aria-hidden="true"></span>
-          <span class="col-span-2">Series name</span>
+          <span class="col-span-2">
+            {if @entries == "groups", do: "Group alias or wildcard value", else: "Series name"}
+          </span>
         </div>
 
         <%= for row <- @rows.first do %>
@@ -282,7 +289,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
           >
             --
           </span>
-          <span>All other series</span>
+          <span>All other {@entries}</span>
           <span class="sr-only">Locked divider</span>
         </div>
 

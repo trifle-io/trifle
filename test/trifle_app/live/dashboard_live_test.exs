@@ -1534,6 +1534,7 @@ defmodule TrifleApp.DashboardLiveTest do
     assert has_element?(view, "#widget-workspace", "Widget Group")
     assert has_element?(view, "#widget-workspace button[phx-value-tab=\"edit\"]")
     refute has_element?(view, "#widget-workspace button[phx-value-tab=\"summary\"]")
+    refute has_element?(view, "#series-display-editor-group-1")
 
     render_submit(view, "save_widget", %{
       "widget_id" => "group-1",
@@ -1603,6 +1604,127 @@ defmodule TrifleApp.DashboardLiveTest do
 
     assert group_after_layout["title"] == "Latency Group"
     assert group_after_layout["header_color_selector"] == "cool.4"
+  end
+
+  test "wildcard groups save visual and raw display settings and refresh the grid", %{
+    conn: conn,
+    dashboard: dashboard,
+    database: database,
+    membership: membership
+  } do
+    group = %{
+      "id" => "group-1",
+      "type" => "group",
+      "title" => "Customer",
+      "group_path" => "customers.*",
+      "x" => 0,
+      "y" => 0,
+      "w" => 6,
+      "h" => 5,
+      "children" => []
+    }
+
+    {:ok, dashboard} =
+      Organizations.update_dashboard_for_membership(dashboard, membership, %{
+        dashboard_version: dashboard.lock_version,
+        payload: %{"grid" => [group]}
+      })
+
+    config = database |> Source.from_database() |> Source.stats_config()
+    config = %{config | buffer_enabled: false, storage: nil}
+
+    assert {:ok, _} =
+             Trifle.Stats.track(
+               dashboard.key,
+               ~U[2026-01-01 03:30:00Z],
+               %{"customers" => %{"1" => %{"count" => 11}, "2" => %{"count" => 22}}},
+               config
+             )
+
+    params = %{from: "2026-01-01 02:00:00", to: "2026-01-01 04:00:00", granularity: "1h"}
+    {:ok, view, _html} = live(conn, ~p"/dashboards/#{dashboard.id}?#{params}")
+    render_async(view)
+
+    render_click(view, "open_widget_editor", %{"id" => "group-1"})
+
+    assert has_element?(view, "#series-display-editor-group-1", "All other groups")
+    assert has_element?(view, ~s(#widget-workspace input[name="series_sort"][value="alpha"]))
+
+    render_submit(view, "save_widget", %{
+      "widget_id" => "group-1",
+      "widget_type" => "group",
+      "widget_title" => "Customer",
+      "series_display_mode" => "visual",
+      "series_sort" => "natural",
+      "series_alias_key" => %{"0" => "1", "1" => "2"},
+      "series_alias_value" => %{"0" => "Amazon", "1" => "Google"},
+      "series_priority_item" => %{"0" => "Google", "1" => "Amazon"},
+      "series_priority_group" => %{"0" => "first", "1" => "last"}
+    })
+
+    updated = Organizations.get_dashboard_for_membership!(membership, dashboard.id)
+
+    assert [
+             %{
+               "title" => "Customer",
+               "series_aliases" => %{"1" => "Amazon", "2" => "Google"},
+               "series_sort" => "natural",
+               "series_priority" => ["Google"],
+               "series_priority_last" => ["Amazon"]
+             }
+           ] = updated.payload["grid"]
+
+    assert [
+             %{"id" => "group-1", "title" => "Customer: Google"},
+             %{"_derived_group" => true, "title" => "Customer: Amazon"}
+           ] = rendered_grid_items(view)
+
+    render_click(view, "open_widget_editor", %{"id" => "group-1"})
+
+    assert has_element?(
+             view,
+             ~s(#widget-workspace input[name="series_alias_value[0]"][value="Amazon"])
+           )
+
+    raw_params = %{
+      "widget_id" => "group-1",
+      "widget_type" => "group",
+      "series_display_mode" => "raw",
+      "series_aliases" => "{",
+      "series_priority" => "Amazon",
+      "series_priority_last" => ""
+    }
+
+    assert render_submit(view, "save_widget", raw_params) =~ "Aliases must be valid JSON."
+
+    assert has_element?(
+             view,
+             ~s(#widget-workspace input[name="series_display_mode"][value="raw"])
+           )
+
+    assert Organizations.get_dashboard_for_membership!(membership, dashboard.id).payload ==
+             updated.payload
+
+    render_submit(view, "save_widget", %{raw_params | "series_aliases" => ~s({"1": "Amazon"})})
+
+    assert [
+             %{"id" => "group-1", "title" => "Customer: Amazon"},
+             %{"_derived_group" => true, "title" => "Customer: customers.2"}
+           ] = rendered_grid_items(view)
+
+    saved = Organizations.get_dashboard_for_membership!(membership, dashboard.id)
+
+    assert [%{"series_aliases" => %{"1" => "Amazon"}, "series_priority" => ["Amazon"]} = group] =
+             saved.payload["grid"]
+
+    refute Map.has_key?(group, "series_priority_last")
+    refute Map.has_key?(group, "__series_display_mode")
+  end
+
+  defp rendered_grid_items(view) do
+    {:ok, document} = view |> render() |> Floki.parse_document()
+    [payload] = Floki.attribute(document, "#dashboard-grid", "data-initial-grid")
+    Jason.decode!(payload)
   end
 
   test "child widgets under a group path can save nested series rows", %{

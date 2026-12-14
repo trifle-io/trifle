@@ -228,6 +228,46 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupExpansionTest do
     assert [%{"path" => "count"}] = Enum.map(child["series"], &Map.take(&1, ["path"]))
   end
 
+  test "wildcard group titles and order use aliases while child paths use the captured keys" do
+    customers = Map.new(["1", "2", "4", "6", "10", "acme.inc"], &{&1, %{"count" => 1}})
+    stats = put_in(stats().series.values, [%{"customers" => customers}])
+
+    group = %{
+      "id" => "group-1",
+      "type" => "group",
+      "title" => "Customer",
+      "group_path" => "customers.*",
+      "series_aliases" => %{"1" => "Amazon", "2" => "Google", "acme.inc" => "Acme"},
+      "series_sort" => "natural",
+      "series_priority" => ["Google"],
+      "series_priority_last" => ["6", "Amazon"],
+      "children" => [
+        %{
+          "id" => "ts-1",
+          "type" => "timeseries",
+          "series" => [%{"kind" => "nested", "path" => "count", "visible" => true}]
+        }
+      ]
+    }
+
+    [first | copies] = expanded = GroupExpansion.expand_root_items([group], stats)
+
+    assert first["id"] == "group-1"
+    assert Enum.all?(copies, &(not Map.has_key?(&1, "series_aliases")))
+
+    assert Enum.map(expanded, fn %{"title" => title, "children" => [child]} ->
+             [row] = child["series"]
+             {title, row["path"]}
+           end) == [
+             {"Customer: Google", "customers.2.count"},
+             {"Customer: Acme", ~S(customers.acme\.inc.count)},
+             {"Customer: customers.4", "customers.4.count"},
+             {"Customer: customers.10", "customers.10.count"},
+             {"Customer: customers.6", "customers.6.count"},
+             {"Customer: Amazon", "customers.1.count"}
+           ]
+  end
+
   test "expanded groups carry rotated header style payload for client-created copies" do
     [first, second] =
       [

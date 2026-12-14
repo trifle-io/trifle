@@ -652,7 +652,7 @@ defmodule TrifleApp.DashboardLive do
         existing_item = LayoutTree.find_node(items, id) || %{"id" => id}
         resolved_type = resolve_saved_widget_type(existing_item, type)
 
-        case validate_series_aliases_for_save(resolved_type, params) do
+        case validate_series_aliases_for_save(resolved_type, params, existing_item) do
           :ok ->
             updated =
               update_dashboard_grid_node(items, id, fn item ->
@@ -928,7 +928,11 @@ defmodule TrifleApp.DashboardLive do
     with id when not is_nil(id) <- param(params, "widget_id"),
          sort when not is_nil(sort) <- param(params, "option") do
       update_editing_widget(socket, id, fn widget ->
-        Map.put(widget, "series_sort", normalize_series_sort_param(sort))
+        Map.put(
+          widget,
+          "series_sort",
+          SeriesOrder.normalize_mode(sort, SeriesOrder.default_mode(widget))
+        )
       end)
     else
       _ -> {:noreply, socket}
@@ -3465,20 +3469,7 @@ defmodule TrifleApp.DashboardLive do
     widget =
       case type do
         "group" ->
-          header_color_selector =
-            params
-            |> Map.get("group_header_color_selector", Map.get(widget, "header_color_selector"))
-            |> DashboardWidgetHelpers.normalize_group_header_color_selector()
-
-          group_path =
-            params
-            |> Map.get("group_path", Map.get(widget, "group_path"))
-            |> GroupExpansion.normalize_group_path()
-
-          widget
-          |> put_optional_widget_field("header_color_selector", header_color_selector)
-          |> put_optional_widget_field("group_path", group_path)
-          |> LayoutTree.normalize_group_item()
+          put_group_options(widget, params)
 
         "kpi" ->
           subtype =
@@ -3798,6 +3789,33 @@ defmodule TrifleApp.DashboardLive do
 
   defp group_header_style_payload(_), do: nil
 
+  defp put_group_options(widget, params) do
+    header_color_selector =
+      params
+      |> Map.get("group_header_color_selector", Map.get(widget, "header_color_selector"))
+      |> DashboardWidgetHelpers.normalize_group_header_color_selector()
+
+    group_path = group_path_param(params, widget)
+
+    group =
+      widget
+      |> put_optional_widget_field("header_color_selector", header_color_selector)
+      |> put_optional_widget_field("group_path", group_path)
+      |> LayoutTree.normalize_group_item()
+
+    if GroupExpansion.terminal_wildcard?(group_path) do
+      put_series_display_options(group, params, widget)
+    else
+      SeriesAliases.drop_internal_fields(group)
+    end
+  end
+
+  defp group_path_param(params, widget) do
+    params
+    |> Map.get("group_path", Map.get(widget, "group_path"))
+    |> GroupExpansion.normalize_group_path()
+  end
+
   defp put_metric_series(base, params, source_widget, opts \\ [])
        when is_map(base) and is_map(source_widget) do
     base
@@ -3818,7 +3836,7 @@ defmodule TrifleApp.DashboardLive do
       "series_sort",
       params
       |> Map.get("series_sort", Map.get(source_widget, "series_sort"))
-      |> normalize_series_sort_param()
+      |> SeriesOrder.normalize_mode(SeriesOrder.default_mode(widget))
     )
     |> Map.put(
       "series_priority",
@@ -3831,12 +3849,15 @@ defmodule TrifleApp.DashboardLive do
 
   defp put_series_display_options(widget, _params, _source_widget, _opts), do: widget
 
-  defp validate_series_aliases_for_save(type, params) do
+  defp validate_series_aliases_for_save(type, params, item) do
     cond do
       not series_display_widget_type?(type) ->
         :ok
 
       not is_map(params) ->
+        :ok
+
+      type == "group" and not GroupExpansion.terminal_wildcard?(group_path_param(params, item)) ->
         :ok
 
       series_visual_params_active?(params) and SeriesAliases.visual_params_present?(params) ->
@@ -3860,7 +3881,7 @@ defmodule TrifleApp.DashboardLive do
     type
     |> to_string()
     |> String.downcase()
-    |> then(&(&1 in ["timeseries", "category", "distribution", "heatmap"]))
+    |> then(&(&1 in ["group", "timeseries", "category", "distribution", "heatmap"]))
   end
 
   defp series_priority_param(params, source_widget) when is_map(params) do
@@ -4081,19 +4102,7 @@ defmodule TrifleApp.DashboardLive do
 
     case type do
       "group" ->
-        header_color_selector =
-          Map.get(params, "group_header_color_selector", item["header_color_selector"])
-          |> DashboardWidgetHelpers.normalize_group_header_color_selector()
-
-        group_path =
-          params
-          |> Map.get("group_path", item["group_path"])
-          |> GroupExpansion.normalize_group_path()
-
-        base
-        |> put_optional_widget_field("header_color_selector", header_color_selector)
-        |> put_optional_widget_field("group_path", group_path)
-        |> LayoutTree.normalize_group_item()
+        put_group_options(base, params)
 
       "kpi" ->
         subtype =
@@ -4801,7 +4810,6 @@ defmodule TrifleApp.DashboardLive do
     end
   end
 
-  defp normalize_series_sort_param(value), do: SeriesOrder.normalize_mode(value, "natural")
   defp normalize_series_priority_param(value), do: SeriesOrder.normalize_priority(value)
 
   defp normalize_widget_checkbox(value, default) do

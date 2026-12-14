@@ -478,7 +478,8 @@ Hooks.DashboardGrid = {
         }
       }
 
-      if (titleEl) {
+      // Group titles, including wildcard aliases, come from data-initial-grid.
+      if (titleEl && !isGroupWidget) {
         if (isTextWidget) {
           const rawTitle = title || '';
           if (content && content.dataset) {
@@ -546,7 +547,7 @@ Hooks.DashboardGrid = {
       }
 
       // ensure layout save reflects new title when we're in multi-column mode
-      if (!this._isOneCol) {
+      if (!this._isOneCol && !isGroupWidget) {
         this.saveLayout();
       }
 

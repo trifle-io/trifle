@@ -1,7 +1,16 @@
 defmodule TrifleApp.Components.DashboardWidgets.GroupExpansion do
   @moduledoc false
 
-  alias TrifleApp.Components.DashboardWidgets.{Helpers, LayoutTree, MetricSeries, Registry}
+  alias Trifle.Stats.Path
+
+  alias TrifleApp.Components.DashboardWidgets.{
+    Helpers,
+    LayoutTree,
+    MetricSeries,
+    Registry,
+    SeriesAliases,
+    SeriesOrder
+  }
 
   @derived_group_key "_derived_group"
   @expanded_group_key "_expanded_group"
@@ -131,20 +140,39 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupExpansion do
     group = LayoutTree.normalize_group_item(item)
     path = group_path(group)
 
-    case resolved_group_paths(path, available_paths) do
+    case group_path_entries(group, path, available_paths) do
       [] ->
         [mark_group_expanded(group, path, 0, false)]
 
-      paths ->
-        paths
+      entries ->
+        entries
         |> Enum.with_index()
-        |> Enum.map(fn {concrete_path, index} ->
+        |> Enum.map(fn {{concrete_path, alias_name}, index} ->
           derived? = index > 0
 
           group
-          |> apply_group_path(concrete_path, index, derived?)
+          |> apply_group_path(concrete_path, alias_name, index, derived?)
           |> maybe_synthetic_group(index, concrete_path)
         end)
+    end
+  end
+
+  defp group_path_entries(group, path, available_paths) do
+    paths = resolved_group_paths(path, available_paths)
+
+    if terminal_wildcard?(path) do
+      aliases = SeriesAliases.aliases_map(group)
+
+      paths
+      |> Enum.map(fn concrete_path ->
+        capture = concrete_path |> Path.segments() |> List.last()
+        {concrete_path, Map.get(aliases, String.trim(capture))}
+      end)
+      |> SeriesOrder.sort_named_items(group,
+        name_fun: fn {concrete_path, alias_name} -> alias_name || concrete_path end
+      )
+    else
+      Enum.map(paths, &{&1, nil})
     end
   end
 
@@ -167,13 +195,15 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupExpansion do
     Trifle.Metrics.ValuePath.child_prefixes(path, available_paths)
   end
 
-  defp apply_group_path(group, concrete_path, index, derived?) do
+  defp apply_group_path(group, concrete_path, alias_name, index, derived?) do
+    label = alias_name || concrete_path |> Path.segments() |> Enum.join(".")
+
     group
     |> mark_group_expanded(concrete_path, index, derived?)
     |> Map.update!("children", fn children ->
       Enum.map(children, &prefix_child_widget(&1, concrete_path, derived?, index))
     end)
-    |> Map.put("title", expanded_title(group, concrete_path))
+    |> Map.update!("title", &(&1 <> ": " <> label))
   end
 
   defp mark_group_expanded(group, concrete_path, index, derived?) do
@@ -209,6 +239,7 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupExpansion do
     synthetic_id = synthetic_id(template_id, concrete_path, index)
 
     group
+    |> Map.drop(["series_aliases", "series_sort", "series_priority", "series_priority_last"])
     |> Map.put("id", synthetic_id)
     |> Map.update!("children", fn children ->
       Enum.map(children, &synthetic_child_id(&1, synthetic_id))
@@ -287,25 +318,6 @@ defmodule TrifleApp.Components.DashboardWidgets.GroupExpansion do
     |> case do
       "" -> "item"
       safe -> safe
-    end
-  end
-
-  defp expanded_title(group, concrete_path) do
-    title =
-      group
-      |> Map.get("title", LayoutTree.default_group_title())
-      |> to_string()
-      |> String.trim()
-      |> case do
-        "" -> LayoutTree.default_group_title()
-        value -> value
-      end
-
-    if concrete_path in [nil, ""] do
-      title
-    else
-      label = concrete_path |> Trifle.Stats.Path.segments() |> Enum.join(".")
-      title <> ": " <> label
     end
   end
 

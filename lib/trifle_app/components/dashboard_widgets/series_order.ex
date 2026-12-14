@@ -4,6 +4,9 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
   @default_mode "natural"
   @priority_fallback_rank 1_000_000
 
+  def default_mode(%{"type" => "group"}), do: "alpha"
+  def default_mode(_widget), do: @default_mode
+
   def normalize_mode(value, default \\ @default_mode)
 
   def normalize_mode(value, default) when is_binary(default) do
@@ -168,7 +171,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
   def sort_entry_pairs(entries, _widget, _opts), do: entries
 
   defp sort_config(widget, opts) do
-    default_mode = Keyword.get(opts, :default_mode, @default_mode)
+    default_mode = Keyword.get(opts, :default_mode, default_mode(widget))
 
     %{
       mode: series_sort(widget, default_mode),
