@@ -17,7 +17,6 @@ defmodule Trifle.Stats.Driver.MongoProject do
             write_concern: 1,
             joined_identifier: :partial,
             expire_after: nil,
-            system_tracking: true,
             bulk_write: true
 
   @doc """
@@ -31,7 +30,6 @@ defmodule Trifle.Stats.Driver.MongoProject do
         write_concern \\ 1,
         joined_identifier \\ :partial,
         expire_after \\ nil,
-        system_tracking \\ true,
         bulk_write \\ true
       ) do
     identifier_mode = normalize_joined_identifier(joined_identifier)
@@ -44,7 +42,6 @@ defmodule Trifle.Stats.Driver.MongoProject do
       write_concern: write_concern,
       joined_identifier: identifier_mode,
       expire_after: expire_after,
-      system_tracking: system_tracking,
       bulk_write: bulk_write
     }
   end
@@ -60,7 +57,6 @@ defmodule Trifle.Stats.Driver.MongoProject do
       Trifle.Stats.Configuration.driver_option(config, :joined_identifier, :partial)
 
     expire_after = Trifle.Stats.Configuration.driver_option(config, :expire_after, nil)
-    system_tracking = Trifle.Stats.Configuration.driver_option(config, :system_tracking, true)
     bulk_write = Trifle.Stats.Configuration.driver_option(config, :bulk_write, true)
 
     new(
@@ -71,7 +67,6 @@ defmodule Trifle.Stats.Driver.MongoProject do
       1,
       joined_identifier,
       expire_after,
-      system_tracking,
       bulk_write
     )
   end
@@ -83,8 +78,7 @@ defmodule Trifle.Stats.Driver.MongoProject do
         connection,
         collection_name \\ "trifle_stats",
         joined_identifier \\ :partial,
-        expire_after \\ nil,
-        _system_tracking \\ true
+        expire_after \\ nil
       ) do
     Mongo.create(connection, collection_name)
     identifier_mode = normalize_joined_identifier(joined_identifier)
@@ -127,192 +121,51 @@ defmodule Trifle.Stats.Driver.MongoProject do
       Trifle.Stats.Configuration.driver_option(config, :joined_identifier, :partial)
 
     expire_after = Trifle.Stats.Configuration.driver_option(config, :expire_after, nil)
-    system_tracking = Trifle.Stats.Configuration.driver_option(config, :system_tracking, true)
 
-    setup!(connection, collection_name, joined_identifier, expire_after, system_tracking)
+    setup!(connection, collection_name, joined_identifier, expire_after)
   end
 
-  def inc(keys, values, driver, count \\ 1, tracking_key \\ nil) do
-    data = Trifle.Stats.Packer.pack(%{data: values})
+  def inc(keys, values, driver),
+    do: write_updates(Trifle.Stats.Writes.raw(:inc, keys, values), driver)
 
-    if driver.bulk_write do
-      bulk =
-        Enum.reduce(keys, Mongo.UnorderedBulk.new(driver.collection_name), fn
-          %Trifle.Stats.Nocturnal.Key{} = key, bulk ->
-            filter =
-              key
-              |> identifier_for(driver)
-              |> convert_keys_to_strings()
-              |> with_reference_scope(driver)
+  def set(keys, values, driver),
+    do: write_updates(Trifle.Stats.Writes.raw(:set, keys, values), driver)
 
-            expire_at =
-              if driver.expire_after,
-                do: DateTime.add(key.at, driver.expire_after, :second),
-                else: nil
+  def batch_flush?(_driver), do: true
 
-            bulk =
-              Mongo.UnorderedBulk.update_many(
-                bulk,
-                filter,
-                build_update("$inc", data, expire_at),
-                upsert: true
-              )
+  def write_updates(rows, driver) do
+    operations =
+      Enum.map(rows, fn row ->
+        data = Trifle.Stats.Packer.pack(%{data: row.values})
 
-            if driver.system_tracking do
-              system_filter =
-                key
-                |> system_identifier_for(driver)
-                |> convert_keys_to_strings()
-                |> with_reference_scope(driver)
-
-              system_data = system_data_for(key, tracking_key, count)
-
-              Mongo.UnorderedBulk.update_many(
-                bulk,
-                system_filter,
-                build_update("$inc", system_data, expire_at),
-                upsert: true
-              )
-            else
-              bulk
-            end
-        end)
-
-      if Mongo.UnorderedBulk.empty?(bulk) do
-        :ok
-      else
-        driver.bulk_writer.write(driver.connection, bulk, w: driver.write_concern)
-      end
-    else
-      Enum.each(keys, fn %Trifle.Stats.Nocturnal.Key{} = key ->
         filter =
-          key
+          row.key
           |> identifier_for(driver)
           |> convert_keys_to_strings()
           |> with_reference_scope(driver)
 
         expire_at =
           if driver.expire_after,
-            do: DateTime.add(key.at, driver.expire_after, :second),
+            do: DateTime.add(row.key.at, driver.expire_after, :second),
             else: nil
 
-        update = build_update("$inc", data, expire_at)
-
-        driver.client.update_many(driver.connection, driver.collection_name, filter, update,
-          upsert: true
-        )
-
-        if driver.system_tracking do
-          system_filter =
-            key
-            |> system_identifier_for(driver)
-            |> convert_keys_to_strings()
-            |> with_reference_scope(driver)
-
-          system_data = system_data_for(key, tracking_key, count)
-          system_update = build_update("$inc", system_data, expire_at)
-
-          driver.client.update_many(
-            driver.connection,
-            driver.collection_name,
-            system_filter,
-            system_update,
-            upsert: true
-          )
-        end
+        update = build_update("$" <> Atom.to_string(row.operation), data, expire_at)
+        %{update_many: %{filter: filter, update: update, upsert: true}}
       end)
-    end
-  end
-
-  def set(keys, values, driver, count \\ 1, tracking_key \\ nil) do
-    packed_data = Trifle.Stats.Packer.pack(%{data: values})
 
     if driver.bulk_write do
-      bulk =
-        Enum.reduce(keys, Mongo.UnorderedBulk.new(driver.collection_name), fn
-          %Trifle.Stats.Nocturnal.Key{} = key, bulk ->
-            filter =
-              key
-              |> identifier_for(driver)
-              |> convert_keys_to_strings()
-              |> with_reference_scope(driver)
-
-            expire_at =
-              if driver.expire_after,
-                do: DateTime.add(key.at, driver.expire_after, :second),
-                else: nil
-
-            set_data = packed_data
-
-            bulk =
-              Mongo.UnorderedBulk.update_many(
-                bulk,
-                filter,
-                build_update("$set", set_data, expire_at),
-                upsert: true
-              )
-
-            if driver.system_tracking do
-              system_filter =
-                key
-                |> system_identifier_for(driver)
-                |> convert_keys_to_strings()
-                |> with_reference_scope(driver)
-
-              system_data = system_data_for(key, tracking_key, count)
-
-              Mongo.UnorderedBulk.update_many(
-                bulk,
-                system_filter,
-                build_update("$inc", system_data, expire_at),
-                upsert: true
-              )
-            else
-              bulk
-            end
-        end)
-
-      if Mongo.UnorderedBulk.empty?(bulk) do
-        :ok
-      else
-        driver.bulk_writer.write(driver.connection, bulk, w: driver.write_concern)
-      end
+      Trifle.Stats.Driver.MongoBatch.write(driver.bulk_writer, driver, operations)
     else
-      Enum.each(keys, fn %Trifle.Stats.Nocturnal.Key{} = key ->
-        filter =
-          key
-          |> identifier_for(driver)
-          |> convert_keys_to_strings()
-          |> with_reference_scope(driver)
-
-        expire_at =
-          if driver.expire_after,
-            do: DateTime.add(key.at, driver.expire_after, :second),
-            else: nil
-
-        update = build_update("$set", packed_data, expire_at)
-
-        driver.client.update_many(driver.connection, driver.collection_name, filter, update,
-          upsert: true
-        )
-
-        if driver.system_tracking do
-          system_filter =
-            key
-            |> system_identifier_for(driver)
-            |> convert_keys_to_strings()
-            |> with_reference_scope(driver)
-
-          system_data = system_data_for(key, tracking_key, count)
-          system_update = build_update("$inc", system_data, expire_at)
-
-          driver.client.update_many(
-            driver.connection,
-            driver.collection_name,
-            system_filter,
-            system_update,
-            upsert: true
-          )
+      Enum.reduce_while(operations, :ok, fn %{update_many: op}, _ ->
+        case driver.client.update_many(
+               driver.connection,
+               driver.collection_name,
+               op.filter,
+               op.update,
+               upsert: true
+             ) do
+          {:error, _} = error -> {:halt, error}
+          result -> {:cont, result}
         end
       end)
     end
@@ -493,24 +346,6 @@ defmodule Trifle.Stats.Driver.MongoProject do
         base
       end
     end
-  end
-
-  defp system_identifier_for(%Trifle.Stats.Nocturnal.Key{} = key, driver) do
-    system_key = %Trifle.Stats.Nocturnal.Key{
-      key: "__system__key__",
-      granularity: key.granularity,
-      at: key.at
-    }
-
-    identifier_for(system_key, driver)
-  end
-
-  defp system_data_for(%Trifle.Stats.Nocturnal.Key{} = key, tracking_key, count) do
-    tracking_key = tracking_key || key.key
-
-    Trifle.Stats.Packer.pack(%{
-      data: %{count: count, keys: %{Trifle.Stats.Path.escape_segment(tracking_key) => count}}
-    })
   end
 
   defp convert_keys_to_strings(map) when is_map(map) do

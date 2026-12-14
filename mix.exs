@@ -31,6 +31,20 @@ defmodule Trifle.MixProject do
   # Specifies your project dependencies.
   #
   # Type `mix help deps` for examples and options.
+  # Test a coordinated Stats change from a local checkout before pinning its release commit.
+  defp stats_dependency do
+    case System.get_env("TRIFLE_STATS_PATH") do
+      nil ->
+        {:trifle_stats,
+         git: "https://github.com/trifle-io/trifle_stats.git",
+         ref: "96056befa901c505793d129952adf90256e75f1b",
+         override: true}
+
+      path ->
+        {:trifle_stats, path: path, override: true}
+    end
+  end
+
   defp deps do
     [
       {:bcrypt_elixir, "~> 3.0"},
@@ -65,12 +79,7 @@ defmodule Trifle.MixProject do
       {:slugy, "~> 4.1.1"},
       {:tzdata, "~> 1.1.1"},
       {:timex, "~>3.7.11"},
-      # Pinned to exact commits so `mix deps.update` cannot pull unreviewed code.
-      # To upgrade: change the ref to the new commit and run `mix deps.get`.
-      {:trifle_stats,
-       git: "https://github.com/trifle-io/trifle_stats.git",
-       ref: "3a8a913aed720020e4df9038e7ebbdbf7b5df47f",
-       override: true},
+      stats_dependency(),
       {:trifle_traces,
        git: "https://github.com/trifle-io/trifle_traces.git",
        ref: "fa85b27313de5f1a28378406caf44b8686be98b7"},

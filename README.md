@@ -208,9 +208,9 @@ The internal observability source records Oban metrics as `jobs::JOB_NAME`, for 
 
 ## Testing coordinated Stats changes
 
-The default Git dependency is locked to the pushed escaped-path implementation in
-`trifle_stats` (`3a8a913aed720020e4df9038e7ebbdbf7b5df47f`). No Hex release is required
-to test this integration:
+The default Git dependency pins the `trifle_stats` 2.8.0 release commit
+(`96056befa901c505793d129952adf90256e75f1b`). Configure system tracking through
+`Trifle.Stats.Configuration`.
 
 ```sh
 docker compose exec -T -e MIX_ENV=test app env -u TRIFLE_STATS_PATH mix test

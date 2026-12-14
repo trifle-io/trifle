@@ -124,12 +124,12 @@ defmodule Trifle.Organizations.Project do
         "::",
         1,
         cluster_config["joined_identifiers"] || :partial,
-        expire_after,
-        true
+        expire_after
       )
 
     Trifle.Stats.Configuration.configure(
       driver,
+      system_tracking: true,
       time_zone: project.time_zone || "UTC",
       time_zone_database: Tzdata.TimeZoneDatabase,
       beginning_of_week: Trifle.Organizations.Project.beginning_of_week_for(project) || :monday,

@@ -39,13 +39,23 @@ defmodule Trifle.Stats.Driver.MongoProjectTest do
   for bulk <- [true, false], mode <- [:full, :partial, nil], operation <- [:inc, :set] do
     test "#{operation} keeps escaped fields and counts reference-scoped (bulk=#{bulk}, mode=#{inspect(mode)})" do
       driver = driver(unquote(bulk), unquote(mode))
-      assert %Configuration{} = Configuration.configure(driver, buffer_enabled: false)
-      apply(MongoProject, unquote(operation), [[@key], @input, driver, 7, "Original.Job"])
+
+      config =
+        Configuration.configure(driver,
+          buffer_enabled: false,
+          time_zone: "Etc/UTC",
+          track_granularities: ["1h"]
+        )
+
+      operation = if unquote(operation) == :inc, do: :track, else: :assert
+      apply(Trifle.Stats, operation, [@key.key, @at, @input, config, [untracked: true]])
 
       updates =
         if unquote(bulk) do
-          assert_received {:bulk, %{coll: "trifle_stats", updates: updates}, [w: 1]}
-          updates
+          assert_received {:bulk, %Mongo.OrderedBulk{coll: "trifle_stats", ops: ops}, options}
+          assert options[:ordered]
+          assert options[:w] == 1
+          Enum.map(Enum.reverse(ops), fn {:update, update} -> update end)
         else
           for _ <- 1..2 do
             assert_received {:update, "trifle_stats", filter, update, options}
@@ -72,7 +82,31 @@ defmodule Trifle.Stats.Driver.MongoProjectTest do
           String.starts_with?(filter["key"], "__system__key__")
         end)
 
-      assert system == %{"$inc" => %{"data.count" => 7, "data.keys.Original%2EJob" => 7}}
+      assert system == %{"$inc" => %{"data.count" => 1, "data.keys.__untracked__" => 1}}
+    end
+  end
+
+  test "Stats writes scope counters and TTL to each project when buffering is disabled" do
+    for reference <- ["project-a", "project-b"] do
+      driver = %{driver(false, :partial) | reference: reference, expire_after: 3600}
+
+      config =
+        Configuration.configure(driver,
+          buffer_enabled: false,
+          time_zone: "Etc/UTC",
+          track_granularities: ["1h"]
+        )
+
+      Trifle.Stats.track(@key.key, @at, %{count: 1}, config)
+
+      for expected_key <- [@key.key, "__system__key__"] do
+        assert_received {:update, "trifle_stats", %{"reference" => ^reference, "key" => key},
+                         update, _}
+
+        assert key == expected_key <> "::1h"
+        assert %{expire_at: expiry} = update["$set"]
+        assert DateTime.compare(expiry, DateTime.add(@at, 3600, :second)) == :eq
+      end
     end
   end
 

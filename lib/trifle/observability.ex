@@ -292,8 +292,7 @@ defmodule Trifle.Observability do
             @stats_connection,
             @stats_table,
             :full,
-            @stats_ping_table,
-            true
+            @stats_ping_table
           )
 
         :mongo ->
@@ -302,6 +301,7 @@ defmodule Trifle.Observability do
 
     Trifle.Stats.configure(
       driver: driver,
+      system_tracking: true,
       time_zone: time_zone(options),
       beginning_of_week: :monday,
       track_granularities: granularities(options),
