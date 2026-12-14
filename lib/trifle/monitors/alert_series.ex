@@ -183,14 +183,6 @@ defmodule Trifle.Monitors.AlertSeries do
     end
   end
 
-  def source_widget(%Monitor{} = monitor) do
-    source_widget(%{
-      id: monitor.id,
-      alert_metric_key: monitor.alert_metric_key,
-      alert_series: rows(monitor)
-    })
-  end
-
   def source_widget(%{} = monitor) do
     %{
       "id" => source_widget_id(monitor),
@@ -207,6 +199,7 @@ defmodule Trifle.Monitors.AlertSeries do
       "x" => 0,
       "y" => 0
     }
+    |> Map.merge(fetch_value(monitor, :alert_series_display) || %{})
   end
 
   def source_widget(_), do: source_widget(%{})
@@ -230,11 +223,14 @@ defmodule Trifle.Monitors.AlertSeries do
 
   def resolved_final_targets(%Series{} = stats, %Monitor{} = monitor) do
     case resolve_final_row(stats, monitor) do
-      %{entries: entries, row: row, index: row_index} when is_map(entries) ->
-        entries
-        |> Enum.sort_by(fn {binding_key, entry} ->
-          {to_string(Map.get(entry, :name) || ""), binding_sort_key(binding_key)}
-        end)
+      %{entries: entries, row: row, index: row_index} = resolved when is_map(entries) ->
+        entries =
+          Enum.sort_by(entries, fn {binding_key, _entry} -> binding_sort_key(binding_key) end)
+
+        %{resolved | entries: entries}
+        |> MetricSeriesEvaluator.display_entries(monitor.alert_series_display || %{},
+          default_mode: "alpha"
+        )
         |> Enum.with_index()
         |> Enum.map(fn {{binding_key, entry}, emitted_index} ->
           chart_points =

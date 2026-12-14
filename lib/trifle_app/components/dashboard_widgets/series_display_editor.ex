@@ -8,6 +8,8 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
   alias TrifleApp.Components.DashboardWidgets.{SeriesAliases, SeriesOrder}
 
   attr :widget, :map, required: true
+  attr :field_scope, :string, default: nil
+  attr :target, :any, default: nil
 
   def controls(assigns) do
     widget = Map.get(assigns, :widget, %{})
@@ -48,7 +50,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       <div class="space-y-4 border-t border-gray-200 px-4 py-4 dark:border-slate-700">
         <input
           type="hidden"
-          name="series_display_mode"
+          name={field_name(@field_scope, "series_display_mode")}
           value={@series_display_mode}
           data-role="series-display-mode"
         />
@@ -81,8 +83,12 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
 
         <div data-series-display-mode-panel="visual" hidden={@series_display_mode != "visual"}>
           <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            <.aliases_visual_editor rows={@series_alias_rows} />
-            <.priority_visual_editor rows={@series_priority_rows} entries={@entries} />
+            <.aliases_visual_editor rows={@series_alias_rows} field_scope={@field_scope} />
+            <.priority_visual_editor
+              rows={@series_priority_rows}
+              entries={@entries}
+              field_scope={@field_scope}
+            />
           </div>
         </div>
 
@@ -93,7 +99,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
                 Aliases
               </label>
               <textarea
-                name="series_aliases"
+                name={field_name(@field_scope, "series_aliases")}
                 rows="5"
                 data-role="series-aliases-raw"
                 class={[
@@ -122,7 +128,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
                 Priority First
               </label>
               <textarea
-                name="series_priority"
+                name={field_name(@field_scope, "series_priority")}
                 rows="5"
                 data-role="series-priority-raw"
                 class="block w-full rounded-md border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-teal-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
@@ -136,7 +142,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
                 Priority Last
               </label>
               <textarea
-                name="series_priority_last"
+                name={field_name(@field_scope, "series_priority_last")}
                 rows="5"
                 data-role="series-priority-last-raw"
                 class="block w-full rounded-md border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-teal-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
@@ -153,11 +159,12 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
           <label class="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">
             Sorting
           </label>
-          <input type="hidden" name="series_sort" value={@series_sort} />
+          <input type="hidden" name={field_name(@field_scope, "series_sort")} value={@series_sort} />
           <.button_group size="sm">
             <:button
               :for={{label, value} <- sort_mode_options()}
               phx-click="set_series_sort"
+              phx_target={@target}
               phx_value_option={value}
               values={%{"widget-id" => Map.get(@widget, "id")}}
               selected={@series_sort == value}
@@ -174,6 +181,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
   end
 
   attr :rows, :list, required: true
+  attr :field_scope, :string, required: true
 
   defp aliases_visual_editor(assigns) do
     ~H"""
@@ -196,12 +204,15 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
         </div>
 
         <%= for row <- @rows do %>
-          <.alias_visual_row row={row} />
+          <.alias_visual_row row={row} field_scope={@field_scope} />
         <% end %>
       </div>
 
       <template data-role="series-alias-row-template">
-        <.alias_visual_row row={%{"index" => "__INDEX__", "key" => "", "value" => ""}} />
+        <.alias_visual_row
+          row={%{"index" => "__INDEX__", "key" => "", "value" => ""}}
+          field_scope={@field_scope}
+        />
       </template>
 
       <p class="mt-1 text-xs text-gray-500 dark:text-slate-400">
@@ -212,6 +223,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
   end
 
   attr :row, :map, required: true
+  attr :field_scope, :string, required: true
 
   defp alias_visual_row(assigns) do
     ~H"""
@@ -224,7 +236,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
     >
       <input
         type="text"
-        name={"series_alias_key[#{@row["index"]}]"}
+        name={"#{field_name(@field_scope, "series_alias_key")}[#{@row["index"]}]"}
         value={@row["key"]}
         data-role="series-alias-key"
         class={visual_input_classes()}
@@ -233,7 +245,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       />
       <input
         type="text"
-        name={"series_alias_value[#{@row["index"]}]"}
+        name={"#{field_name(@field_scope, "series_alias_value")}[#{@row["index"]}]"}
         value={@row["value"]}
         data-role="series-alias-value"
         class={visual_input_classes()}
@@ -253,6 +265,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
 
   attr :rows, :map, required: true
   attr :entries, :string, required: true
+  attr :field_scope, :string, required: true
 
   defp priority_visual_editor(assigns) do
     ~H"""
@@ -276,7 +289,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
         </div>
 
         <%= for row <- @rows.first do %>
-          <.priority_visual_row row={row} />
+          <.priority_visual_row row={row} field_scope={@field_scope} />
         <% end %>
 
         <div
@@ -294,12 +307,15 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
         </div>
 
         <%= for row <- @rows.last do %>
-          <.priority_visual_row row={row} />
+          <.priority_visual_row row={row} field_scope={@field_scope} />
         <% end %>
       </div>
 
       <template data-role="series-priority-row-template">
-        <.priority_visual_row row={%{"index" => "__INDEX__", "value" => "", "group" => "first"}} />
+        <.priority_visual_row
+          row={%{"index" => "__INDEX__", "value" => "", "group" => "first"}}
+          field_scope={@field_scope}
+        />
       </template>
 
       <p class="mt-1 text-xs text-gray-500 dark:text-slate-400">
@@ -310,6 +326,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
   end
 
   attr :row, :map, required: true
+  attr :field_scope, :string, required: true
 
   defp priority_visual_row(assigns) do
     ~H"""
@@ -330,7 +347,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       </span>
       <input
         type="text"
-        name={"series_priority_item[#{@row["index"]}]"}
+        name={"#{field_name(@field_scope, "series_priority_item")}[#{@row["index"]}]"}
         value={@row["value"]}
         data-role="series-priority-value"
         class={visual_input_classes()}
@@ -339,7 +356,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       />
       <input
         type="hidden"
-        name={"series_priority_group[#{@row["index"]}]"}
+        name={"#{field_name(@field_scope, "series_priority_group")}[#{@row["index"]}]"}
         value={Map.get(@row, "group", "first")}
         data-role="series-priority-group"
       />
@@ -361,6 +378,9 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesDisplayEditor do
       {"Alphabetical", "alpha"}
     ]
   end
+
+  defp field_name(nil, name), do: name
+  defp field_name(scope, name), do: "#{scope}[#{name}]"
 
   defp visual_input_classes do
     "block h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"

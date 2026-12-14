@@ -27,6 +27,7 @@ defmodule TrifleApi.MonitorsJSON do
       alert_metric_key: monitor.alert_metric_key,
       alert_metric_path: monitor.alert_metric_path,
       alert_series: monitor.alert_series || [],
+      alert_series_display: monitor.alert_series_display || %{},
       alert_timeframe: monitor.alert_timeframe,
       alert_granularity: monitor.alert_granularity,
       alert_notify_every: monitor.alert_notify_every,

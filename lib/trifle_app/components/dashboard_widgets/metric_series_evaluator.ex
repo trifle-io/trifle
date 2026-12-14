@@ -147,7 +147,7 @@ defmodule TrifleApp.Components.DashboardWidgets.MetricSeriesEvaluator do
     |> visible_rows()
     |> Enum.find_value(fn resolved ->
       resolved.entries
-      |> sorted_entries(nil, default_mode: "alpha")
+      |> SeriesOrder.sort_entry_pairs(nil, default_mode: "alpha")
       |> List.first()
     end)
   end
@@ -767,10 +767,7 @@ defmodule TrifleApp.Components.DashboardWidgets.MetricSeriesEvaluator do
 
   defp value_key, do: :__value__
 
-  defp sorted_entries(entries, widget, opts \\ []),
-    do: SeriesOrder.sort_entry_pairs(entries, widget, opts)
-
-  defp display_entries(%{entries: entries, row: row}, widget) do
+  def display_entries(%{entries: entries, row: row}, widget, opts \\ []) do
     aliases = SeriesAliases.aliases_map(widget)
     aliases_active? = map_size(aliases) > 0
 
@@ -778,7 +775,7 @@ defmodule TrifleApp.Components.DashboardWidgets.MetricSeriesEvaluator do
     |> Enum.map(fn {binding_key, entry} ->
       {binding_key, apply_series_alias(entry, row, binding_key, aliases, aliases_active?)}
     end)
-    |> sorted_entries(widget)
+    |> SeriesOrder.sort_entry_pairs(widget, opts)
   end
 
   defp apply_series_alias(entry, row, {:captures, _captures} = binding_key, aliases, true) do

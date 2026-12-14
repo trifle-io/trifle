@@ -95,6 +95,66 @@ defmodule Trifle.MonitorsTest do
       assert alert_id == slow.id
     end
 
+    test "scheduled alert emails list matching series by alias and priority", %{
+      user: user,
+      membership: membership,
+      organization: organization
+    } do
+      database = Trifle.OrganizationsFixtures.database_fixture(%{organization: organization})
+      {:ok, _} = Organizations.setup_database(database)
+
+      monitor =
+        monitor_fixture(user, membership, database, %{
+          "alert_metric_key" => "errors/#{Ecto.UUID.generate()}",
+          "alert_metric_path" => "customers.*",
+          "alert_granularity" => "1m",
+          "alert_series_display" => %{
+            "series_aliases" => %{"55" => "Amazon", "2" => "Google", "4" => "Unmatched"},
+            "series_priority" => ["Google"],
+            "series_priority_last" => ["Amazon"]
+          },
+          "delivery_media" => [%{"medium" => "file_csv"}]
+        })
+
+      {:ok, _alert} =
+        Monitors.create_alert(monitor, membership, %{
+          settings: %{threshold_value: 10, wildcard_filter_values: ["55", "2"]}
+        })
+
+      config = database |> Source.from_database() |> Source.stats_config()
+      config = %{config | buffer_enabled: false, storage: nil}
+      now = DateTime.utc_now()
+
+      for sample_at <- [DateTime.add(now, -60, :second), now] do
+        assert {:ok, _} =
+                 Trifle.Stats.track(
+                   monitor.alert_metric_key,
+                   sample_at,
+                   %{"customers" => %{"55" => 12, "2" => 13, "4" => 14}},
+                   config
+                 )
+      end
+
+      assert :ok = EvaluateMonitor.perform(%Oban.Job{args: %{"monitor_id" => monitor.id}})
+
+      assert_received {:email, %Swoosh.Email{to: [{_, "alerts@example.com"}], text_body: body}}
+
+      assert body =~ ~r/• Google.*• Amazon/s
+      refute body =~ "Unmatched"
+      refute body =~ "customers.55"
+
+      assert [execution] = Monitors.list_recent_executions(monitor)
+
+      assert [
+               %{
+                 "targets" => [
+                   %{"name" => "Google", "source_path" => "customers.2"},
+                   %{"name" => "Amazon", "source_path" => "customers.55"}
+                 ]
+               }
+             ] = execution.details["evaluations"]
+    end
+
     test "list_monitors_for_membership/3 returns monitors for membership", %{
       user: user,
       membership: membership,

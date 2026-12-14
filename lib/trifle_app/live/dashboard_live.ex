@@ -28,6 +28,7 @@ defmodule TrifleApp.DashboardLive do
     MetricSeries,
     Registry,
     SeriesAliases,
+    SeriesDisplayOptions,
     SeriesOrder,
     Table,
     Text,
@@ -3827,24 +3828,14 @@ defmodule TrifleApp.DashboardLive do
 
   defp put_series_display_options(widget, params, source_widget, opts)
        when is_map(widget) and is_map(params) and is_map(source_widget) do
-    hovered_key = Keyword.get(opts, :hovered_key)
+    display =
+      SeriesDisplayOptions.from_params(params, source_widget, SeriesOrder.default_mode(widget))
 
     widget
-    |> Map.delete("tooltip_split")
+    |> Map.drop(["tooltip_split", "series_priority_last"])
     |> SeriesAliases.drop_internal_fields()
-    |> Map.put(
-      "series_sort",
-      params
-      |> Map.get("series_sort", Map.get(source_widget, "series_sort"))
-      |> SeriesOrder.normalize_mode(SeriesOrder.default_mode(widget))
-    )
-    |> Map.put(
-      "series_priority",
-      series_priority_param(params, source_widget)
-    )
-    |> put_series_priority_last(series_priority_last_param(params, source_widget))
-    |> SeriesAliases.put_aliases_from_param(params, source_widget)
-    |> maybe_put_hovered_only(params, source_widget, hovered_key)
+    |> Map.merge(display)
+    |> maybe_put_hovered_only(params, source_widget, Keyword.get(opts, :hovered_key))
   end
 
   defp put_series_display_options(widget, _params, _source_widget, _opts), do: widget
@@ -3860,20 +3851,8 @@ defmodule TrifleApp.DashboardLive do
       type == "group" and not GroupExpansion.terminal_wildcard?(group_path_param(params, item)) ->
         :ok
 
-      series_visual_params_active?(params) and SeriesAliases.visual_params_present?(params) ->
-        :ok
-
-      Map.has_key?(params, "series_aliases") ->
-        params
-        |> Map.get("series_aliases")
-        |> SeriesAliases.parse_text()
-        |> case do
-          {:ok, _aliases} -> :ok
-          {:error, message} -> {:error, message}
-        end
-
       true ->
-        :ok
+        SeriesDisplayOptions.validate_aliases(params)
     end
   end
 
@@ -3884,67 +3863,10 @@ defmodule TrifleApp.DashboardLive do
     |> then(&(&1 in ["group", "timeseries", "category", "distribution", "heatmap"]))
   end
 
-  defp series_priority_param(params, source_widget) when is_map(params) do
-    if series_visual_params_active?(params) and SeriesOrder.visual_params_present?(params) do
-      SeriesOrder.normalize_priority_rows(
-        Map.get(params, "series_priority_item", Map.get(params, "series_priority_item[]", [])),
-        Map.get(params, "series_priority_group", Map.get(params, "series_priority_group[]", [])),
-        "first"
-      )
-    else
-      params
-      |> Map.get("series_priority", Map.get(source_widget, "series_priority", []))
-      |> normalize_series_priority_param()
-    end
-  end
-
-  defp series_priority_param(_params, source_widget) do
-    source_widget
-    |> Map.get("series_priority", [])
-    |> normalize_series_priority_param()
-  end
-
-  defp series_priority_last_param(params, source_widget) when is_map(params) do
-    if series_visual_params_active?(params) and SeriesOrder.visual_params_present?(params) do
-      SeriesOrder.normalize_priority_rows(
-        Map.get(params, "series_priority_item", Map.get(params, "series_priority_item[]", [])),
-        Map.get(params, "series_priority_group", Map.get(params, "series_priority_group[]", [])),
-        "last"
-      )
-    else
-      params
-      |> Map.get("series_priority_last", Map.get(source_widget, "series_priority_last", []))
-      |> normalize_series_priority_param()
-    end
-  end
-
-  defp series_priority_last_param(_params, source_widget) do
-    source_widget
-    |> Map.get("series_priority_last", [])
-    |> normalize_series_priority_param()
-  end
-
-  defp put_series_priority_last(widget, []), do: Map.delete(widget, "series_priority_last")
-
-  defp put_series_priority_last(widget, priority),
-    do: Map.put(widget, "series_priority_last", priority)
-
-  defp series_visual_params_active?(params) when is_map(params) do
-    Map.get(params, "series_display_mode") != "raw"
-  end
-
-  defp series_visual_params_active?(_params), do: false
-
   defp remember_series_display_mode(widget, params, type)
        when is_map(widget) and is_map(params) do
     if series_display_widget_type?(type) do
-      case Map.get(params, "series_display_mode") do
-        mode when mode in ["raw", "visual"] ->
-          Map.put(widget, SeriesAliases.display_mode_key(), mode)
-
-        _ ->
-          widget
-      end
+      SeriesDisplayOptions.remember_mode(widget, params)
     else
       widget
     end
@@ -4809,8 +4731,6 @@ defmodule TrifleApp.DashboardLive do
       _ -> "line"
     end
   end
-
-  defp normalize_series_priority_param(value), do: SeriesOrder.normalize_priority(value)
 
   defp normalize_widget_checkbox(value, default) do
     case value do

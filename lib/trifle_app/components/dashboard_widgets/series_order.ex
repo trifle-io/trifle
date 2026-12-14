@@ -21,8 +21,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
       end
 
     value
-    |> to_string()
-    |> String.trim()
+    |> normalize_name()
     |> String.downcase()
     |> case do
       "alpha" -> "alpha"
@@ -37,8 +36,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
 
   def normalize_priority(value) when is_list(value) do
     value
-    |> Enum.map(&to_string/1)
-    |> Enum.map(&String.trim/1)
+    |> Enum.map(&normalize_name/1)
     |> Enum.reject(&(&1 == ""))
     |> Enum.uniq()
   end
@@ -50,7 +48,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
   end
 
   def normalize_priority(nil), do: []
-  def normalize_priority(value), do: value |> to_string() |> normalize_priority()
+  def normalize_priority(value), do: value |> normalize_name() |> normalize_priority()
 
   def priority_text(widget_or_value) do
     widget_or_value
@@ -244,7 +242,10 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
     {rows ++ [%{"index" => blank_index, "value" => "", "group" => group}], blank_index + 1}
   end
 
-  defp normalize_name(value), do: value |> to_string() |> String.trim()
+  defp normalize_name(value) when is_binary(value) or is_atom(value) or is_number(value),
+    do: value |> to_string() |> String.trim()
+
+  defp normalize_name(_value), do: ""
 
   defp leaf_name(name) do
     name
@@ -322,7 +323,7 @@ defmodule TrifleApp.Components.DashboardWidgets.SeriesOrder do
   defp indexed_values(value), do: %{"0" => value}
 
   defp normalize_group(value) do
-    case value |> to_string() |> String.trim() |> String.downcase() do
+    case value |> normalize_name() |> String.downcase() do
       "last" -> "last"
       _ -> "first"
     end

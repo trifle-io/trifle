@@ -11,6 +11,7 @@ defmodule Trifle.Monitors.Monitor do
   alias Trifle.Monitors.{Alert, Execution}
   alias Trifle.Organizations.{Dashboard, DashboardSegments, Organization}
   alias Trifle.Timeframe
+  alias TrifleApp.Components.DashboardWidgets.{SeriesAliases, SeriesDisplayOptions}
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -33,6 +34,7 @@ defmodule Trifle.Monitors.Monitor do
     field :alert_metric_key, :string
     field :alert_metric_path, :string
     field :alert_series, {:array, :map}, default: []
+    field :alert_series_display, :map, default: %{}
     field :alert_timeframe, :string
     field :alert_granularity, :string
     field :alert_notify_every, :integer, default: 1
@@ -97,6 +99,7 @@ defmodule Trifle.Monitors.Monitor do
       :alert_metric_key,
       :alert_metric_path,
       :alert_series,
+      :alert_series_display,
       :alert_timeframe,
       :alert_granularity,
       :alert_notify_every
@@ -106,6 +109,7 @@ defmodule Trifle.Monitors.Monitor do
     |> cast_embed(:delivery_media, with: &delivery_media_changeset/2, required: false)
     |> sanitize_target()
     |> sanitize_segment_values()
+    |> sanitize_alert_series_display()
     |> validate_timeframe_field(:alert_timeframe)
     |> validate_required([
       :organization_id,
@@ -123,6 +127,36 @@ defmodule Trifle.Monitors.Monitor do
     |> maybe_require_alert_target()
     |> maybe_sync_dashboard_reference()
     |> ensure_source_persistence()
+  end
+
+  defp sanitize_alert_series_display(changeset) do
+    case fetch_change(changeset, :alert_series_display) do
+      :error ->
+        changeset
+
+      {:ok, params} when params in [nil, %{}] ->
+        put_change(changeset, :alert_series_display, %{})
+
+      {:ok, params} ->
+        display =
+          SeriesDisplayOptions.from_params(
+            params,
+            changeset.data.alert_series_display || %{},
+            "alpha"
+          )
+
+        changeset =
+          put_change(
+            changeset,
+            :alert_series_display,
+            SeriesAliases.drop_internal_fields(display)
+          )
+
+        case SeriesAliases.aliases_error(display) do
+          nil -> changeset
+          message -> add_error(changeset, :alert_series_display, message)
+        end
+    end
   end
 
   defp report_settings_changeset(settings, attrs) do

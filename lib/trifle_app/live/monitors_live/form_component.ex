@@ -10,7 +10,13 @@ defmodule TrifleApp.MonitorsLive.FormComponent do
   alias Trifle.Stats.Source
   alias Trifle.Organizations
   alias Trifle.Organizations.DashboardSegments
-  alias TrifleApp.Components.DashboardWidgets.MetricSeriesEditor
+
+  alias TrifleApp.Components.DashboardWidgets.{
+    MetricSeriesEditor,
+    SeriesDisplayEditor,
+    SeriesDisplayOptions
+  }
+
   alias TrifleApp.Granularity
   alias TrifleApp.PathSuggestions
   require Logger
@@ -358,6 +364,13 @@ defmodule TrifleApp.MonitorsLive.FormComponent do
                           </p>
                         <% end %>
                       </div>
+                      <div class="md:col-span-2">
+                        <SeriesDisplayEditor.controls
+                          widget={alert_series_display_widget(@monitor, @form)}
+                          field_scope="monitor[alert_series_display]"
+                          target={@myself}
+                        />
+                      </div>
                       <div>
                         <.timeframe_input
                           field={@form[:alert_timeframe]}
@@ -636,6 +649,23 @@ defmodule TrifleApp.MonitorsLive.FormComponent do
     else
       save_monitor(socket, socket.assigns.action, normalized.params, normalized.handles)
     end
+  end
+
+  def handle_event("set_series_sort", %{"option" => mode}, socket)
+      when mode in ["natural", "alpha"] do
+    params = current_monitor_form_params(socket)
+    display = Map.put(alert_series_display_params(params), "series_sort", mode)
+
+    changeset =
+      socket.assigns.persisted_monitor
+      |> Monitors.change_monitor(Map.put(params, "alert_series_display", display))
+      |> maybe_copy_form_action(socket)
+
+    {:noreply,
+     assign_form(socket, changeset,
+       handles: socket.assigns.delivery_handles,
+       media: socket.assigns.selected_delivery_media
+     )}
   end
 
   def handle_event(
@@ -1811,6 +1841,23 @@ defmodule TrifleApp.MonitorsLive.FormComponent do
   end
 
   defp strip_alert_series_row_params(params), do: params
+
+  defp alert_series_display_widget(%Monitor{} = monitor, %{source: %Changeset{} = changeset}) do
+    params = alert_series_display_params(changeset.params || %{})
+    source = monitor.alert_series_display || %{}
+
+    params
+    |> SeriesDisplayOptions.from_params(source, "alpha")
+    |> SeriesDisplayOptions.remember_mode(params)
+    |> Map.put("id", AlertSeries.source_widget_id(monitor))
+  end
+
+  defp alert_series_display_params(params) do
+    case Map.get(params, "alert_series_display") do
+      %{} = display -> display
+      _ -> %{}
+    end
+  end
 
   defp alert_series_widget(%Monitor{} = monitor, form) do
     build_alert_series_form_widget(%{

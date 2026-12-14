@@ -55,6 +55,94 @@ defmodule TrifleApp.MonitorLiveTest do
     refute has_element?(view, ~s([data-role="explore-metric-key"]))
   end
 
+  test "configures alert series aliases and priority in Visual and Raw modes", %{
+    conn: conn,
+    monitor: monitor,
+    membership: membership,
+    database: database,
+    user: user
+  } do
+    {:ok, _} = Organizations.setup_database(database)
+
+    {:ok, monitor} =
+      Monitors.update_monitor_for_membership(monitor, membership, %{
+        alert_metric_path: "customers.*",
+        delivery_channels: [%{channel: :email, target: user.email}]
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/monitors/#{monitor.id}/configure")
+    editor = "#series-display-editor-#{monitor.id}-alert-source"
+
+    assert has_element?(view, editor, "Aliases and Priority")
+
+    view |> element("#{editor} button", "Natural") |> render_click()
+
+    assert has_element?(
+             view,
+             ~s(#{editor} input[name="monitor[alert_series_display][series_sort]"][value="natural"])
+           )
+
+    display = %{
+      "series_display_mode" => "raw",
+      "series_aliases" => "{",
+      "series_sort" => "natural"
+    }
+
+    html =
+      view
+      |> form("#monitor-form")
+      |> render_submit(%{"monitor" => %{"alert_series_display" => display}})
+
+    assert html =~ "Aliases must be valid JSON."
+
+    assert Monitors.get_monitor_for_membership!(membership, monitor.id).alert_series_display ==
+             %{}
+
+    display = %{display | "series_aliases" => ~s({"55":"Amazon","2":"Google"})}
+
+    view
+    |> form("#monitor-form")
+    |> render_submit(%{
+      "monitor" => %{
+        "alert_series_display" => Map.put(display, "series_priority", "Google\nAmazon")
+      }
+    })
+
+    assert_patch(view, ~p"/monitors/#{monitor.id}")
+
+    assert Monitors.get_monitor_for_membership!(membership, monitor.id).alert_series_display == %{
+             "series_aliases" => %{"55" => "Amazon", "2" => "Google"},
+             "series_priority" => ["Google", "Amazon"],
+             "series_sort" => "natural"
+           }
+
+    render_patch(view, ~p"/monitors/#{monitor.id}/configure")
+    assert has_element?(view, ~s(#{editor} input[data-role="series-alias-value"][value="Amazon"]))
+
+    view
+    |> form("#monitor-form")
+    |> render_submit(%{
+      "monitor" => %{
+        "alert_series_display" => %{
+          "series_display_mode" => "visual",
+          "series_alias_key" => %{"0" => "55", "1" => ""},
+          "series_alias_value" => %{"0" => "Amazon", "1" => ""},
+          "series_priority_item" => %{"0" => "Amazon", "1" => ""},
+          "series_priority_group" => %{"0" => "last"}
+        }
+      }
+    })
+
+    assert_patch(view, ~p"/monitors/#{monitor.id}")
+
+    assert Monitors.get_monitor_for_membership!(membership, monitor.id).alert_series_display == %{
+             "series_aliases" => %{"55" => "Amazon"},
+             "series_priority" => [],
+             "series_priority_last" => ["Amazon"],
+             "series_sort" => "natural"
+           }
+  end
+
   test "saves and clears an alert's wildcard values", %{
     conn: conn,
     monitor: monitor,
